@@ -3,7 +3,7 @@ import os
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks, Response
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks, Query, Response
 from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
@@ -21,6 +21,7 @@ router = APIRouter(prefix="/transcricoes", tags=["transcrições"])
 
 TAMANHO_BLOCO = 1024 * 1024  # leitura em blocos de 1 MiB
 STATUS_ATIVOS = ("pendente", "processando")
+LIMITE_MAX_PAGINA = 100
 
 
 def tamanho_max_bytes() -> int:
@@ -185,8 +186,8 @@ def ver_resumo(
 
 @router.get("")
 def listar_transcricoes(
-    page: int = 1,
-    limit: int = 10,
+    page: int = Query(1, ge=1, le=100_000),
+    limit: int = Query(10, ge=1, le=LIMITE_MAX_PAGINA),
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(usuario_atual)
 ):

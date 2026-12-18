@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # 0 = desativado (padrão, para não apagar dados existentes sem decisão).
     RETENCAO_TRANSCRICOES_DIAS: int = 0
 
+    # Cadastro público em /auth/register. Desative (false) se as contas forem
+    # criadas apenas por um administrador.
+    CADASTRO_ABERTO: bool = True
+
     # ── Upload e recursos ────────────────────────────────────────────────────
     DIRETORIO_UPLOADS: str = "uploads"
     TAMANHO_MAX_MB: int = 50

@@ -1,13 +1,13 @@
 def test_register(client):
     r = client.post("/auth/register", json={
-        "nome": "Davi", "email": "davi@teste.com", "senha": "123456"
+        "nome": "Usuária Teste", "email": "usuaria@exemplo.com", "senha": "123456"
     })
     assert r.status_code == 201
     assert r.json()["mensagem"] == "Usuário criado"
 
 
 def test_register_email_duplicado(client):
-    dados = {"nome": "Davi", "email": "davi@teste.com", "senha": "123456"}
+    dados = {"nome": "Usuária Teste", "email": "usuaria@exemplo.com", "senha": "123456"}
     client.post("/auth/register", json=dados)
     r = client.post("/auth/register", json=dados)
     assert r.status_code == 400
@@ -20,10 +20,10 @@ def test_login_sucesso(client, usuario_autenticado):
 
 def test_login_senha_errada(client):
     client.post("/auth/register", json={
-        "nome": "Davi", "email": "davi@teste.com", "senha": "correta"
+        "nome": "Usuária Teste", "email": "usuaria@exemplo.com", "senha": "correta"
     })
     r = client.post("/auth/login", json={
-        "email": "davi@teste.com", "senha": "errada"
+        "email": "usuaria@exemplo.com", "senha": "errada"
     })
     assert r.status_code == 401
 
@@ -57,7 +57,8 @@ def test_logout(client, usuario_autenticado):
 
 def test_rota_protegida_sem_token(client):
     r = client.get("/transcricoes")
-    assert r.status_code == 403
+    # FastAPI >= 0.122 responde 401 sem credenciais (versões antigas: 403)
+    assert r.status_code in (401, 403)
 
 
 def test_rota_protegida_com_token(client, usuario_autenticado):
