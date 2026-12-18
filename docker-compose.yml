@@ -1,26 +1,66 @@
-version: "3.9"
+# Configuração de implantação do Sonarize.
+#
+# Segura por padrão:
+#   - o MySQL NÃO publica porta no host e fica só na rede interna "banco";
+#   - a API acessa o banco por essa rede, com um usuário de aplicação próprio
+#     (nunca o root) e privilégios restritos ao banco do Sonarize;
+#   - nenhum segredo tem valor padrão: se faltar, o `docker compose` recusa subir.
+#
+# Os valores vêm do arquivo .env (veja .env.example) ou do ambiente do shell.
+# Para acessar o banco pelo host em desenvolvimento, use o override documentado:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 
 services:
   api:
     build: .
     ports:
-      - "8000:8000"
-    env_file:
-      - .env
+      # Por padrão só escuta no loopback do host (coloque um proxy reverso na frente).
+      - "${API_BIND:-127.0.0.1}:${API_PORTA:-8000}:8000"
+    # Lista explícita: o container da API não recebe a senha do root do MySQL.
+    environment:
+      AMBIENTE: ${AMBIENTE:-producao}
+      DATABASE_URL: "mysql+pymysql://${MYSQL_USER:?Defina MYSQL_USER (usuário de aplicação, diferente de root)}:${MYSQL_PASSWORD:?Defina MYSQL_PASSWORD (senha forte e exclusiva do usuário de aplicação)}@db:3306/${MYSQL_DATABASE:-sonarize_pro}"
+      SECRET_KEY: ${SECRET_KEY:?Defina SECRET_KEY (mínimo de 32 caracteres aleatórios)}
+      ALGORITHM: ${ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
     depends_on:
-      - db
-    volumes:
-      - ./uploads:/app/uploads
+      db:
+        condition: service_healthy
+    networks:
+      - banco
+      - publica
+    restart: unless-stopped
 
   db:
     image: mysql:8.0
     environment:
-      MYSQL_DATABASE: sonarize_pro
-      MYSQL_ROOT_PASSWORD: senha123
-    ports:
-      - "3306:3306"
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-sonarize_pro}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Defina MYSQL_ROOT_PASSWORD (senha forte, diferente de MYSQL_PASSWORD)}
+      # root só pode entrar de dentro do próprio container
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_USER: ${MYSQL_USER:?Defina MYSQL_USER (usuário de aplicação, diferente de root)}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Defina MYSQL_PASSWORD (senha forte e exclusiva do usuário de aplicação)}
+    # Sem "ports": o banco não é publicado no host.
     volumes:
       - mysql_data:/var/lib/mysql
+      # Executado só na criação do volume: restringe os privilégios do usuário de aplicação.
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - banco
+    restart: unless-stopped
+
+networks:
+  # Rede interna: sem saída para a internet e sem portas publicadas.
+  banco:
+    internal: true
+  # Rede da API (publicação da porta e saída para provedores externos, se habilitados).
+  publica: {}
 
 volumes:
   mysql_data:

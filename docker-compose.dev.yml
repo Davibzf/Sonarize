@@ -1,0 +1,21 @@
+# Override APENAS para desenvolvimento local. Não use em produção.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# Publica o MySQL somente no loopback do host (127.0.0.1), para ferramentas
+# locais como clientes SQL. A porta pode ser trocada com DB_PORTA_DEV.
+services:
+  api:
+    environment:
+      AMBIENTE: desenvolvimento
+  db:
+    ports:
+      - "127.0.0.1:${DB_PORTA_DEV:-3306}:3306"
+    networks:
+      - banco
+      - dev_host
+
+networks:
+  # A rede "banco" é interna (sem portas publicadas); esta rede extra existe
+  # apenas para permitir a publicação no loopback durante o desenvolvimento.
+  dev_host: {}
