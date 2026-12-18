@@ -24,6 +24,13 @@ services:
       ALGORITHM: ${ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
       REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      # Privacidade: padrão local, sem envio da transcrição a terceiros
+      RESUMO_PROVEDOR: ${RESUMO_PROVEDOR:-nenhum}
+      RESUMO_EXTERNO_PADRAO: ${RESUMO_EXTERNO_PADRAO:-false}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODELO: ${GEMINI_MODELO:-gemini-pro}
+      WHISPER_MODELO: ${WHISPER_MODELO:-base}
+      RETENCAO_TRANSCRICOES_DIAS: ${RETENCAO_TRANSCRICOES_DIAS:-0}
     depends_on:
       db:
         condition: service_healthy

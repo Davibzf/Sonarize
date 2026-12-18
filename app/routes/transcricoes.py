@@ -1,10 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks, Response
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.transcricao import Transcricao
 from app.models.usuario import Usuario
 from app.security.dependencias import usuario_atual
 from app.services.audio_worker import processar_audio
+from app.services.resumo import aviso_privacidade, resumo_externo_permitido
 import os
 import uuid
 
@@ -18,6 +21,9 @@ TAMANHO_MAX_MB = 50
 async def criar_transcricao(
     background_tasks: BackgroundTasks,
     arquivo: UploadFile = File(...),
+    # Opcional: pede (true) ou recusa (false) o resumo por provedor externo.
+    # Só tem efeito se o servidor tiver um provedor habilitado.
+    resumo_externo: Optional[bool] = Form(None),
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(usuario_atual)
 ):
@@ -47,10 +53,16 @@ async def criar_transcricao(
     db.commit()
     db.refresh(transcricao)
 
-    # CORRIGIDO: worker abre sua própria sessão — não passa db
-    background_tasks.add_task(processar_audio, transcricao.id, caminho)
+    envio_externo = resumo_externo_permitido(resumo_externo)
 
-    return {"job_id": transcricao.id, "status": "pendente"}
+    # CORRIGIDO: worker abre sua própria sessão — não passa db
+    background_tasks.add_task(processar_audio, transcricao.id, caminho, envio_externo)
+
+    return {
+        "job_id": transcricao.id,
+        "status": "pendente",
+        "aviso_privacidade": aviso_privacidade(envio_externo),
+    }
 
 
 @router.get("/{id}/status")
@@ -66,6 +78,23 @@ def status_transcricao(
     if not t:
         raise HTTPException(404, "Transcrição não encontrada")
     return {"id": t.id, "status": t.status, "erro": t.erro_msg}
+
+
+@router.delete("/{id}", status_code=204)
+def excluir_transcricao(
+    id: int,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(usuario_atual)
+):
+    """Exclui definitivamente a transcrição (texto, resumo e metadados)."""
+    apagadas = db.query(Transcricao).filter(
+        Transcricao.id == id,
+        Transcricao.usuario_id == usuario.id
+    ).delete(synchronize_session=False)
+    if not apagadas:
+        raise HTTPException(404, "Transcrição não encontrada")
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/{id}/resumo")
