@@ -1,8 +1,32 @@
 venv/
-.env
-uploads/
+.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Segredos e configuração local (o exemplo é versionado)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Bancos locais
 test.db
 *.db
+*.sqlite
+*.sqlite3
+
+# Uploads, mídia e resultados de transcrição (podem conter dados pessoais)
+uploads/
+*.mp3
+*.mp4
+*.m4a
+*.wav
+*.ogg
+*.flac
+*.webm
+transcricao*.txt
+
+# Notebooks: limpe as saídas antes de versionar (ex.: nbstripout)
+.ipynb_checkpoints/
