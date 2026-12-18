@@ -1,20 +1,75 @@
+import logging
+import os
+import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks, Response
 from sqlalchemy.orm import Session
+from app.config import settings
 from app.database import get_db
 from app.models.transcricao import Transcricao
 from app.models.usuario import Usuario
 from app.security.dependencias import usuario_atual
+from app.security.limites import limitador_uploads
 from app.services.audio_worker import processar_audio
+from app.services.midia import BYTES_ASSINATURA, FORMATOS_PERMITIDOS, assinatura_valida
 from app.services.resumo import aviso_privacidade, resumo_externo_permitido
-import os
-import uuid
+
+logger = logging.getLogger("sonarize.uploads")
 
 router = APIRouter(prefix="/transcricoes", tags=["transcrições"])
 
-FORMATOS_PERMITIDOS = {".mp3", ".mp4", ".wav", ".m4a", ".ogg"}
-TAMANHO_MAX_MB = 50
+TAMANHO_BLOCO = 1024 * 1024  # leitura em blocos de 1 MiB
+STATUS_ATIVOS = ("pendente", "processando")
+
+
+def tamanho_max_bytes() -> int:
+    return settings.TAMANHO_MAX_MB * 1024 * 1024
+
+
+def mensagem_tamanho() -> str:
+    return f"Arquivo muito grande. Máximo: {settings.TAMANHO_MAX_MB}MB"
+
+
+def diretorio_uploads() -> str:
+    os.makedirs(settings.DIRETORIO_UPLOADS, mode=0o700, exist_ok=True)
+    return settings.DIRETORIO_UPLOADS
+
+
+def _remover(caminho: Optional[str]) -> None:
+    if caminho:
+        try:
+            os.remove(caminho)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            logger.error("Falha ao remover upload temporário (tipo=%s).", type(e).__name__)
+
+
+async def _salvar_com_limite(arquivo: UploadFile, ext: str) -> str:
+    """Copia o upload em blocos, validando assinatura e tamanho; apaga se falhar."""
+    caminho = os.path.join(diretorio_uploads(), f"{uuid.uuid4()}{ext}")
+    fd = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    total = 0
+    try:
+        with os.fdopen(fd, "wb") as destino:
+            inicio = await arquivo.read(BYTES_ASSINATURA)
+            if not assinatura_valida(ext, inicio):
+                raise HTTPException(400, "O conteúdo do arquivo não corresponde a um formato de áudio suportado")
+            destino.write(inicio)
+            total = len(inicio)
+            while True:
+                bloco = await arquivo.read(TAMANHO_BLOCO)
+                if not bloco:
+                    break
+                total += len(bloco)
+                if total > tamanho_max_bytes():
+                    raise HTTPException(413, mensagem_tamanho())
+                destino.write(bloco)
+    except BaseException:
+        _remover(caminho)
+        raise
+    return caminho
 
 
 @router.post("", status_code=202)
@@ -27,31 +82,39 @@ async def criar_transcricao(
     db: Session = Depends(get_db),
     usuario: Usuario = Depends(usuario_atual)
 ):
-    # Valida extensão
-    ext = os.path.splitext(arquivo.filename)[1].lower()
-    if ext not in FORMATOS_PERMITIDOS:
-        raise HTTPException(400, f"Formato não suportado. Use: {FORMATOS_PERMITIDOS}")
+    # Valida nome e extensão
+    nome_original = os.path.basename((arquivo.filename or "").replace("\\", "/"))[:255]
+    ext = os.path.splitext(nome_original)[1].lower()
+    if not nome_original or ext not in FORMATOS_PERMITIDOS:
+        raise HTTPException(400, f"Formato não suportado. Use: {sorted(FORMATOS_PERMITIDOS)}")
 
-    # Lê e valida tamanho
-    conteudo = await arquivo.read()
-    if len(conteudo) > TAMANHO_MAX_MB * 1024 * 1024:
-        raise HTTPException(400, f"Arquivo muito grande. Máximo: {TAMANHO_MAX_MB}MB")
+    # Limites por usuário: taxa de envios e trabalhos em andamento
+    ativos = db.query(Transcricao).filter(
+        Transcricao.usuario_id == usuario.id,
+        Transcricao.status.in_(STATUS_ATIVOS)
+    ).count()
+    if ativos >= settings.MAX_TRABALHOS_ATIVOS_POR_USUARIO:
+        raise HTTPException(429, "Você já tem transcrições em andamento. Aguarde a conclusão.")
+    if not limitador_uploads.permitir(usuario.id, settings.MAX_UPLOADS_POR_HORA):
+        raise HTTPException(429, "Limite de envios por hora atingido. Tente mais tarde.")
 
-    # Salva arquivo temporariamente
-    nome_unico = f"{uuid.uuid4()}{ext}"
-    caminho    = f"uploads/{nome_unico}"
-    with open(caminho, "wb") as f:
-        f.write(conteudo)
+    # Salva em fluxo, validando assinatura e tamanho
+    caminho = await _salvar_com_limite(arquivo, ext)
 
-    # Cria registro no banco
-    transcricao = Transcricao(
-        usuario_id=usuario.id,
-        nome_arquivo=arquivo.filename,
-        status="pendente"
-    )
-    db.add(transcricao)
-    db.commit()
-    db.refresh(transcricao)
+    # Cria registro no banco (se falhar, o arquivo é descartado)
+    try:
+        transcricao = Transcricao(
+            usuario_id=usuario.id,
+            nome_arquivo=nome_original,
+            status="pendente"
+        )
+        db.add(transcricao)
+        db.commit()
+        db.refresh(transcricao)
+    except Exception:
+        db.rollback()
+        _remover(caminho)
+        raise
 
     envio_externo = resumo_externo_permitido(resumo_externo)
 

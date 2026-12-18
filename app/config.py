@@ -39,10 +39,26 @@ class Settings(BaseSettings):
     # 0 = desativado (padrão, para não apagar dados existentes sem decisão).
     RETENCAO_TRANSCRICOES_DIAS: int = 0
 
+    # ── Upload e recursos ────────────────────────────────────────────────────
+    DIRETORIO_UPLOADS: str = "uploads"
+    TAMANHO_MAX_MB: int = 50
+    # Áudios mais longos são recusados antes da transcrição
+    MAX_DURACAO_MINUTOS: int = 120
+    # Trabalhos pendentes/processando por usuário
+    MAX_TRABALHOS_ATIVOS_POR_USUARIO: int = 2
+    # Envios por usuário na última hora (contador em memória, por processo)
+    MAX_UPLOADS_POR_HORA: int = 20
+    # Transcrições executadas ao mesmo tempo no processo (Whisper usa muita CPU/RAM)
+    MAX_TRABALHOS_SIMULTANEOS: int = 1
+
     @model_validator(mode="after")
     def _validar(self):
         if self.RESUMO_PROVEDOR == "gemini" and not self.GEMINI_API_KEY:
             raise ValueError("RESUMO_PROVEDOR=gemini exige GEMINI_API_KEY definida.")
+        for campo in ("TAMANHO_MAX_MB", "MAX_DURACAO_MINUTOS", "MAX_TRABALHOS_ATIVOS_POR_USUARIO",
+                      "MAX_UPLOADS_POR_HORA", "MAX_TRABALHOS_SIMULTANEOS"):
+            if getattr(self, campo) < 1:
+                raise ValueError(f"{campo} deve ser maior ou igual a 1.")
         if self.RETENCAO_TRANSCRICOES_DIAS < 0:
             raise ValueError("RETENCAO_TRANSCRICOES_DIAS não pode ser negativo.")
         if self.AMBIENTE == "producao":

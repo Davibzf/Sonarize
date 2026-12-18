@@ -54,6 +54,14 @@ def worker_simulado(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def limites_zerados():
+    from app.security.limites import limitador_uploads
+    limitador_uploads.limpar()
+    yield
+    limitador_uploads.limpar()
+
+
+@pytest.fixture(autouse=True)
 def diretorio_trabalho(tmp_path, monkeypatch):
     """Cada teste roda numa pasta temporária própria (uploads isolados)."""
     monkeypatch.chdir(tmp_path)

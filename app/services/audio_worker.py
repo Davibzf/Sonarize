@@ -14,6 +14,9 @@ logger = logging.getLogger("sonarize.worker")
 _modelo_whisper = None
 _lock_modelo = threading.Lock()
 
+# Limita quantas transcrições rodam ao mesmo tempo neste processo
+_vagas = threading.BoundedSemaphore(settings.MAX_TRABALHOS_SIMULTANEOS)
+
 
 class ErroPublico(Exception):
     """Erro cuja mensagem pode ser mostrada ao usuário (sem dados sensíveis)."""
@@ -39,6 +42,8 @@ def transcrever(caminho_arquivo: str) -> tuple[str, float]:
 
     audio = whisper.load_audio(caminho_arquivo)
     duracao = len(audio) / whisper.audio.SAMPLE_RATE
+    if duracao > settings.MAX_DURACAO_MINUTOS * 60:
+        raise ErroPublico(f"Áudio excede a duração máxima de {settings.MAX_DURACAO_MINUTOS} minutos.")
     resultado = _carregar_whisper().transcribe(audio)
     return resultado["text"], duracao
 
@@ -74,11 +79,12 @@ def processar_audio(transcricao_id: int, caminho_arquivo: str, resumo_externo: b
         transcricao.status = "processando"
         db.commit()
 
-        # 1. Transcrição local com Whisper
-        texto, duracao = transcrever(caminho_arquivo)
+        with _vagas:
+            # 1. Transcrição local com Whisper
+            texto, duracao = transcrever(caminho_arquivo)
 
-        # 2. Resumo externo: só com envio autorizado
-        resumo = resumir_externamente(texto) if resumo_externo else None
+            # 2. Resumo externo: só com envio autorizado
+            resumo = resumir_externamente(texto) if resumo_externo else None
 
         # Atualização condicional: se a transcrição foi excluída durante o
         # processamento, nada é recriado.
