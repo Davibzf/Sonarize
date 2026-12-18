@@ -1,0 +1,28 @@
+# Lista de permissão: ignora tudo e libera apenas o que a imagem precisa.
+# (Docker aplica a última regra que casar com o caminho.)
+*
+!requirements.txt
+!main.py
+!app/
+
+# Mesmo dentro do que foi liberado, nunca envia ao contexto de build:
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/uploads
+**/*.mp3
+**/*.mp4
+**/*.m4a
+**/*.wav
+**/*.ogg
+**/*.flac
+**/*.webm
+**/*.ipynb
+**/transcricao*.txt

@@ -105,3 +105,106 @@ def test_script_init_mysql_restringe_privilegios():
     assert "REVOKE ALL PRIVILEGES" in script
     assert "GRANT SELECT, INSERT, UPDATE, DELETE" in script
     assert "DROP" not in script.split("GRANT", 1)[1].split("EOSQL", 1)[0]
+
+
+# ── S-02: contexto de build e imagem ──────────────────────────────────────────
+
+def _padrao_para_regex(padrao: str) -> str:
+    """Converte um padrão do .dockerignore em regex (mesma semântica do moby/patternmatcher)."""
+    import re as _re
+    r, i = "", 0
+    while i < len(padrao):
+        c = padrao[i]
+        if c == "*":
+            if padrao[i:i + 2] == "**":
+                i += 1
+                if padrao[i + 1:i + 2] == "/":
+                    i += 1
+                    r += "(.*/)?"
+                else:
+                    r += ".*"
+            else:
+                r += "[^/]*"
+        elif c == "?":
+            r += "[^/]"
+        elif c == "[":
+            fim = padrao.index("]", i)
+            r += padrao[i:fim + 1]
+            i = fim
+        else:
+            r += _re.escape(c)
+        i += 1
+    return "^" + r + "$"
+
+
+def _carregar_dockerignore():
+    import posixpath
+    import re as _re
+    regras = []
+    for linha in (RAIZ / ".dockerignore").read_text(encoding="utf-8").splitlines():
+        linha = linha.strip()
+        if not linha or linha.startswith("#"):
+            continue
+        negado = linha.startswith("!")
+        if negado:
+            linha = linha[1:].strip()
+        linha = posixpath.normpath(linha).lstrip("/")
+        regras.append((negado, _re.compile(_padrao_para_regex(linha))))
+    return regras
+
+
+def _ignorado(caminho: str, regras) -> bool:
+    partes = caminho.split("/")
+    candidatos = ["/".join(partes[:n]) for n in range(1, len(partes) + 1)]
+    ignorado = False
+    for negado, rx in regras:
+        if any(rx.match(c) for c in candidatos):
+            ignorado = not negado
+    return ignorado
+
+
+def test_dockerignore_bloqueia_arquivos_sentinela(tmp_path):
+    """Arquivos fictícios sensíveis nunca entram no contexto de build."""
+    regras = _carregar_dockerignore()
+    sentinelas = [
+        ".env", ".env.producao", "app/.env", "app/.env.local",
+        "uploads/gravacao.mp3", "app/uploads/x.wav", "reuniao.m4a", "app/services/audio.ogg",
+        "test.db", "app/dados.sqlite3", "chave.pem",
+        ".git/config", "venv/lib/x.py", "tests/test_auth.py", "Sonarize.ipynb",
+        "app/__pycache__/config.cpython-311.pyc", "transcricao.txt",
+    ]
+    for s in sentinelas:
+        arq = tmp_path / s
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arq.write_text("conteudo ficticio")
+        assert _ignorado(s, regras), f"{s} entraria no contexto de build"
+
+    for necessario in ("main.py", "requirements.txt", "app/config.py", "app/routes/auth.py"):
+        assert not _ignorado(necessario, regras), f"{necessario} deveria entrar no build"
+
+
+def test_contexto_real_so_tem_codigo_da_aplicacao():
+    regras = _carregar_dockerignore()
+    enviados = []
+    for p in RAIZ.rglob("*"):
+        if p.is_file():
+            rel = p.relative_to(RAIZ).as_posix()
+            if not _ignorado(rel, regras):
+                enviados.append(rel)
+    assert enviados, "o contexto não pode ficar vazio"
+    for rel in enviados:
+        assert rel in ("main.py", "requirements.txt") or (rel.startswith("app/") and rel.endswith(".py")), rel
+
+
+def test_dockerfile_copia_explicita_e_usuario_sem_privilegio():
+    linhas = [l.strip() for l in (RAIZ / "Dockerfile").read_text(encoding="utf-8").splitlines()]
+    copias = [l for l in linhas if l.upper().startswith("COPY")]
+    assert copias, "Dockerfile sem COPY"
+    for c in copias:
+        origem = c.split()[1:-1]
+        assert "." not in origem, f"cópia do contexto inteiro: {c}"
+        for o in origem:
+            assert o in ("requirements.txt", "main.py", "app/"), c
+    users = [l for l in linhas if l.upper().startswith("USER ")]
+    assert users and users[-1].split()[1] not in ("root", "0")
+    assert any("chmod 700 /app/uploads" in l for l in linhas)

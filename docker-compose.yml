@@ -27,6 +27,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    volumes:
+      # Volume nomeado: herda o dono/permissão (sonarize, 700) da pasta da imagem
+      - uploads:/app/uploads
     networks:
       - banco
       - publica
@@ -64,3 +67,4 @@ networks:
 
 volumes:
   mysql_data:
+  uploads:
