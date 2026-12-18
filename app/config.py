@@ -9,7 +9,8 @@ _SEGREDOS_DE_EXEMPLO = ("troque", "coloca_uma_chave", "sua_chave", "suasenha", "
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # hide_input_in_errors: erros de validação não ecoam segredos nos logs
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     # desenvolvimento | teste | producao
     AMBIENTE: Literal["desenvolvimento", "teste", "producao"] = "desenvolvimento"

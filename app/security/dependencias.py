@@ -18,9 +18,12 @@ def usuario_atual(
     except ValueError as e:
         raise HTTPException(status_code=401, detail=str(e))
 
-    usuario = db.query(Usuario).filter(
-        Usuario.id == int(payload["sub"])
-    ).first()
+    try:
+        usuario_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Token inválido")
+
+    usuario = db.query(Usuario).filter(Usuario.id == usuario_id).first()
 
     if not usuario or not usuario.ativo:
         raise HTTPException(status_code=401, detail="Usuário não encontrado")

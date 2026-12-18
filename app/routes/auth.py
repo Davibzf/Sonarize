@@ -4,9 +4,14 @@ from pydantic import BaseModel, EmailStr
 from app.database import get_db
 from app.models.usuario import Usuario, RefreshToken
 from app.security.hashing import hash_senha, verificar_senha
-from app.security.jwt_handler import criar_access_token, criar_refresh_token
+from app.security.jwt_handler import criar_access_token
+from app.security import sessoes
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+# Hash fictício usado quando o e-mail não existe, para o tempo de resposta do
+# login não revelar quais e-mails estão cadastrados.
+_HASH_FICTICIO = hash_senha("senha-ficticia-para-tempo-constante")
 
 
 class RegisterInput(BaseModel):
@@ -43,14 +48,13 @@ def register(data: RegisterInput, db: Session = Depends(get_db)):
 @router.post("/login")
 def login(data: LoginInput, db: Session = Depends(get_db)):
     usuario = db.query(Usuario).filter(Usuario.email == data.email).first()
-    if not usuario or not verificar_senha(data.senha, usuario.senha_hash):
+    senha_ok = verificar_senha(data.senha, usuario.senha_hash if usuario else _HASH_FICTICIO)
+    # Conta desativada recebe a mesma resposta de credenciais inválidas
+    if not usuario or not senha_ok or not usuario.ativo:
         raise HTTPException(401, "Credenciais inválidas")
 
     access_token  = criar_access_token(usuario.id)
-    refresh_token = criar_refresh_token()
-
-    rt = RefreshToken(token=refresh_token, usuario_id=usuario.id)
-    db.add(rt)
+    refresh_token = sessoes.emitir_refresh_token(db, usuario.id)
     db.commit()
 
     return {
@@ -62,32 +66,19 @@ def login(data: LoginInput, db: Session = Depends(get_db)):
 
 @router.post("/refresh")
 def refresh(data: RefreshInput, db: Session = Depends(get_db)):
-    rt = db.query(RefreshToken).filter(
-        RefreshToken.token == data.refresh_token,
-        RefreshToken.expirado == False
-    ).first()
-    if not rt:
+    # Rotativo: o token atual é invalidado atomicamente e um novo par é emitido
+    resultado = sessoes.rotacionar(db, data.refresh_token)
+    if not resultado:
         raise HTTPException(401, "Refresh token inválido ou expirado")
-
-    # Invalida o token atual (rotativo)
-    rt.expirado = True
-
-    # Cria novo par
-    novo_refresh = criar_refresh_token()
-    novo_rt = RefreshToken(token=novo_refresh, usuario_id=rt.usuario_id)
-    db.add(novo_rt)
-    db.commit()
+    usuario_id, novo_refresh = resultado
 
     return {
-        "access_token": criar_access_token(rt.usuario_id),
+        "access_token": criar_access_token(usuario_id),
         "refresh_token": novo_refresh
     }
 
 
 @router.post("/logout")
 def logout(data: RefreshInput, db: Session = Depends(get_db)):
-    rt = db.query(RefreshToken).filter(RefreshToken.token == data.refresh_token).first()
-    if rt:
-        rt.expirado = True
-        db.commit()
+    sessoes.revogar(db, data.refresh_token)
     return {"mensagem": "Logout realizado"}

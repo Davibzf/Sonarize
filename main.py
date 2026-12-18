@@ -2,6 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy import inspect
 
 from app.database import engine, Base, SessionLocal
 from app.routes import auth, transcricoes
@@ -14,7 +15,25 @@ import app.models.transcricao
 logger = logging.getLogger("sonarize")
 
 
+class EsquemaDesatualizado(RuntimeError):
+    pass
+
+
+def verificar_esquema(eng=engine):
+    """Recusa iniciar com a tabela refresh_tokens no formato antigo (token bruto)."""
+    insp = inspect(eng)
+    if "refresh_tokens" in insp.get_table_names():
+        colunas = {c["name"] for c in insp.get_columns("refresh_tokens")}
+        if "token_hash" not in colunas:
+            raise EsquemaDesatualizado(
+                "Tabela refresh_tokens no formato antigo. Rode a migração "
+                "migracoes/2026-12-sessoes-refresh-token.sql (invalida as sessões "
+                "existentes) antes de iniciar esta versão. Veja docs/seguranca.md."
+            )
+
+
 def inicializar_banco():
+    verificar_esquema()
     # Cria tabelas ausentes no banco (não altera tabelas existentes)
     Base.metadata.create_all(bind=engine)
 

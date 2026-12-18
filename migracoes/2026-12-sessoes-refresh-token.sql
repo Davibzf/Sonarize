@@ -1,0 +1,26 @@
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Migração S-04 (dez/2026): tokens de renovação guardados como SHA-256, com
+-- expiração e revogação em UTC.
+--
+-- Rode como ADMINISTRADOR do banco (o usuário da aplicação não tem DROP),
+-- com a API parada, ANTES de subir a nova versão:
+--   docker compose stop api
+--   docker compose exec -T db sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' \
+--       < migracoes/2026-12-sessoes-refresh-token.sql
+--   docker compose up -d --build api
+--
+-- Efeito: TODAS as sessões existentes são invalidadas. Os tokens antigos
+-- estavam gravados em texto puro e não podem ser convertidos com segurança;
+-- cada usuário precisará fazer login novamente. Access tokens já emitidos
+-- continuam válidos até expirar (ACCESS_TOKEN_EXPIRE_MINUTES, padrão 30 min).
+-- Usuários, senhas e transcrições NÃO são afetados.
+--
+-- A nova versão cria a tabela no formato novo ao iniciar e se recusa a subir
+-- se encontrar a tabela no formato antigo.
+--
+-- Reversão (voltar para a versão anterior do código): pare a API, rode este
+-- mesmo script de novo (a versão antiga recria a tabela no formato dela) e
+-- suba a versão anterior. Também invalida todas as sessões.
+-- ─────────────────────────────────────────────────────────────────────────────
+
+DROP TABLE IF EXISTS refresh_tokens;

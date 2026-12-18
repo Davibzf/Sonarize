@@ -14,14 +14,16 @@ def criar_access_token(usuario_id: int) -> str:
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def criar_refresh_token() -> str:
-    return str(uuid.uuid4())
-
-
 def decodificar_token(token: str) -> dict:
     try:
-        return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        payload = jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM],
+            options={"require": ["exp", "sub"]},
+        )
     except jwt.ExpiredSignatureError:
         raise ValueError("Token expirado")
     except jwt.InvalidTokenError:
         raise ValueError("Token inválido")
+    if payload.get("tipo") != "access":
+        raise ValueError("Token inválido")
+    return payload
