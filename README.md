@@ -17,6 +17,14 @@ Pipeline completo: **download de áudio → transcrição → resumo com Google 
 
 <img src="Imagens/Sonarize_Mascote" align="right" width="350">
 
+> 🔐 **API (versão atual) — segurança e privacidade:** a API FastAPI transcreve
+> o áudio **localmente** com Whisper por padrão; o resumo pelo Gemini (que envia
+> o texto integral da transcrição ao Google) só é usado com
+> `RESUMO_PROVEDOR=gemini` e autorização por trabalho. Configuração, migração
+> obrigatória da tabela de sessões e troca de credenciais estão em
+> [docs/seguranca.md](docs/seguranca.md). Para subir com Docker, copie
+> `.env.example` para `.env`, defina senhas fortes e rode `docker compose up -d --build`.
+
 ## 📋 Índice
 - [Sobre o Projeto](#-sobre-o-projeto)
 - [Pipeline do Sistema](#-pipeline-do-sistema)
@@ -106,10 +114,11 @@ pip install -r requirements.txt
 
 1. Acesse [Google AI Studio](https://makersuite.google.com/app/apikey)
 2. Gere sua chave da API Gemini
-3. Substitua no código:
+3. Coloque a chave no arquivo `.env` (nunca no código nem no Git):
 
-```python
-client = genai.Client(api_key="SUA_API_KEY_AQUI")
+```bash
+RESUMO_PROVEDOR=gemini
+GEMINI_API_KEY=sua_chave_aqui
 ```
 
 ---

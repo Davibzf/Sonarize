@@ -6,6 +6,9 @@
 
 ---
 
+> 🔐 Para a API atual (FastAPI + MySQL), configuração segura, modo local
+> padrão, migração e troca de credenciais: [seguranca.md](seguranca.md).
+
 ## 📑 Sumário
 
 1. [Visão Geral](#-visão-geral)
@@ -152,7 +155,7 @@ torch==2.4.0  # Dependência do Whisper
 2. Faça login com sua conta Google
 3. Clique em "Create API Key"
 4. Copie a chave gerada
-5. Substitua no código: `api_key="SUA_API_KEY_AQUI"`
+5. Coloque a chave no `.env` (`GEMINI_API_KEY=...`, com `RESUMO_PROVEDOR=gemini`), nunca no código. Veja [seguranca.md](seguranca.md)
 
 ### 6 .🎙️ Modelos e Idiomas Disponíveis
 Modelos Whisper
